@@ -21,6 +21,20 @@ vertices `0..n-1` and a threshold `t`.
 
 Solutions are scored by the hypervolume of the submitted points.
 
+## Data
+
+The three graphs in `data/esa_instances/` are the official instances of the
+ESA SpOC-3 Torso Decompositions challenge
+([challenge page](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/About),
+[ESA repository](https://github.com/esa/SpOC3)). Each file is an edge list with
+one edge `u v` per line and vertices numbered `0..n-1`.
+
+| File | Problem ID | Vertices | Edges |
+|---|---|---|---|
+| `easy.gr` | `small-graph` | 1357 | 2280 |
+| `medium.gr` | `medium-graph` | 1399 | 13799 |
+| `hard.gr` | `large-graph` | 2426 | 253895 |
+
 ## Approach
 
 1. **Greedy minimum degree:** repeatedly eliminate a vertex of smallest degree.
