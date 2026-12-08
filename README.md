@@ -1,1 +1,133 @@
 # Torso-Decompositions
+
+Heuristic solver for the **Torso Decompositions** challenge of the ESA Space
+Optimisation Competition (SpOC-3). For each graph it builds a set of up to 20
+solutions that approximate the Pareto frontier between **torso size**
+(maximise) and **torso width** (minimise), and writes them in the format
+accepted by the ESA Optimise platform.
+
+## Problem
+
+A solution is a decision vector `[p_1, ..., p_n, t]`: a permutation `p` of the
+vertices `0..n-1` and a threshold `t`.
+
+- Vertices are eliminated in permutation order. Eliminating a vertex connects
+  all its remaining (later) neighbours with fill-in edges.
+- The **torso** is the last `n - t` vertices of the permutation, so the torso
+  size is `n - t`.
+- The **torso width** is the largest number of later neighbours (out-degree,
+  including fill-in edges) of any vertex in the torso.
+- The width of the whole permutation must be at most **500**.
+
+Solutions are scored by the hypervolume of the submitted points.
+
+## Approach
+
+1. **Greedy minimum degree:** repeatedly eliminate a vertex of smallest degree.
+2. **Randomized greedy:** the same, with random tie-breaking, repeated over
+   several seeds.
+3. **Local search** and **simulated annealing:** swap two vertices and keep the
+   change if the width does not get worse (or, for annealing, with a
+   temperature-based probability).
+4. **Multi-objective local search:** swaps accepted when the hypervolume of the
+   permutation's frontier does not decrease.
+5. **Global Pareto archive:** every threshold of every permutation is a
+   candidate point; dominated points are discarded.
+6. **Selection:** the archive is reduced to 20 points by repeatedly removing
+   the point that contributes least to the hypervolume.
+7. **Export and validation:** the selected points are written as an ESA
+   submission and checked again from the written file.
+
+Elimination runs on plain adjacency sets (`src/elimination.py`) instead of
+networkx graph copies. It stops early once the width exceeds 500, and once the
+remaining vertices form a clique it fills in their widths directly.
+
+## Project structure
+
+```
+data/esa_instances/   easy.gr, medium.gr, hard.gr (ESA graphs, edge lists)
+src/
+  graph.py              load a graph from an edge list
+  elimination.py        fast elimination, widths and min-degree orders
+  evaluation.py         torso size / torso width / full width of one solution
+  threshold.py          size and width for every threshold of a permutation
+  torso.py              build the torso graph explicitly
+  greedy.py             greedy minimum degree
+  randomized_greedy.py  randomized greedy
+  local_search.py       swap local search
+  simulated_annealing.py
+  multi_objective.py    hypervolume-driven local search
+  pareto.py             Pareto frontier
+  hypervolume.py        2-D hypervolume
+  archive.py            global Pareto archive
+  selection.py          hypervolume-based selection of 20 points
+  export.py             ESA submission JSON
+  validation.py         validate a submission file
+  main.py               full pipeline
+esa/esa_easy.py       build or validate the easy submission
+results/              generated submissions
+tests/                pytest tests
+```
+
+## Setup
+
+```
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+pip install -r requirements.txt
+```
+
+## Usage
+
+Run the full pipeline (default: medium graph):
+
+```
+python -m src.main
+python -m src.main --instance easy
+python -m src.main --instance hard
+python -m src.main --instance all
+```
+
+Options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--instance` | `medium` | `easy`, `medium`, `hard` or `all` |
+| `--ls-iterations` | 50 | local search iterations |
+| `--sa-iterations` | 50 | simulated annealing iterations |
+| `--mo-iterations` | 100 | multi-objective search iterations |
+| `--random-starts N` | 5 | randomized greedy with seeds 1..N |
+| `--seeds S1 S2 ...` | | explicit seeds instead of `--random-starts` |
+
+The submission is written to `results/<instance>_submission.json` and
+validated automatically.
+
+Easy graph only:
+
+```
+python esa/esa_easy.py                  # build and validate
+python esa/esa_easy.py --validate-only  # validate the existing file
+```
+
+Tests:
+
+```
+python -m pytest
+```
+
+## Results
+
+Submissions in `results/`, hypervolume with reference width `n`:
+
+| Instance | Problem ID | Vertices | Edges | Full width | Hypervolume | Settings | Run time |
+|---|---|---|---|---|---|---|---|
+| easy | `small-graph` | 1357 | 2280 | 20 | 1,814,518 | default | ~5 s |
+| medium | `medium-graph` | 1399 | 13799 | 285 | 1,608,540 | `--random-starts 30` | ~2 min |
+| hard | `large-graph` | 2426 | 253895 | 499 | 4,806,088 | default | ~16 min |
+
+On the medium graph, more random starts helped most (5 starts: 1,602,873;
+30 starts: 1,608,540). On the easy and hard graphs, the orderings tried
+(min-degree, randomized min-degree, min-fill) reached the same full width.
+
+The ESA platform's own hypervolume reference point is not published, so these
+values are for comparing runs of this project, not leaderboard scores.

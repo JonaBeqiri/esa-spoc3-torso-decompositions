@@ -5,6 +5,7 @@ Usage:
     python -m src.main --instance hard
     python -m src.main --instance all      # easy, medium and hard
     python -m src.main --instance easy --ls-iterations 200 --mo-iterations 300
+    python -m src.main --instance medium --random-starts 30
 """
 
 import argparse
@@ -237,11 +238,11 @@ def run(instance, ls_iterations=50, sa_iterations=50,
 
         end = perf_counter()
 
-        print("\nSeed:", seed)
-        print("Full width:", full_width)
-
         if full_width > WIDTH_LIMIT:
-            print(f"Skipped: full width exceeds {WIDTH_LIMIT}")
+            print(
+                f"Seed: {seed} | Full width: {full_width}"
+                f" | Skipped: exceeds {WIDTH_LIMIT}"
+            )
             continue
 
         random_permutations.append(random_permutation)
@@ -250,13 +251,17 @@ def run(instance, ls_iterations=50, sa_iterations=50,
 
         hv = hypervolume(random_frontier)
 
-        print("Pareto solutions:", len(random_frontier))
-        print("Hypervolume:", hv)
-        print("Execution time:", round(end - start, 4), "seconds")
+        print(
+            f"Seed: {seed} | Full width: {full_width}"
+            f" | Pareto solutions: {len(random_frontier)}"
+            f" | Hypervolume: {hv}"
+            f" | Time: {round(end - start, 2)} s"
+        )
 
         best_random_hv = max(best_random_hv, hv)
 
-    print("\nBest Randomized Greedy HV:", best_random_hv)
+    print("\nRandom starts:", len(seeds))
+    print("Best Randomized Greedy HV:", best_random_hv)
 
     # GLOBAL PARETO ARCHIVE
 
@@ -356,12 +361,19 @@ def parse_args():
     parser.add_argument("--ls-iterations", type=int, default=50)
     parser.add_argument("--sa-iterations", type=int, default=50)
     parser.add_argument("--mo-iterations", type=int, default=100)
-    parser.add_argument(
+    starts = parser.add_mutually_exclusive_group()
+    starts.add_argument(
+        "--random-starts",
+        type=int,
+        default=5,
+        metavar="N",
+        help="Run randomized greedy with seeds 1..N (default: 5)."
+    )
+    starts.add_argument(
         "--seeds",
         type=int,
         nargs="+",
-        default=[1, 2, 3, 4, 5],
-        help="Seeds for randomized greedy."
+        help="Explicit seeds for randomized greedy (instead of --random-starts)."
     )
 
     return parser.parse_args()
@@ -370,6 +382,8 @@ def parse_args():
 def main():
 
     args = parse_args()
+
+    seeds = args.seeds or list(range(1, args.random_starts + 1))
 
     instances = list(INSTANCES) if args.instance == "all" else [args.instance]
 
@@ -385,7 +399,7 @@ def main():
             ls_iterations=args.ls_iterations,
             sa_iterations=args.sa_iterations,
             mo_iterations=args.mo_iterations,
-            seeds=args.seeds
+            seeds=seeds
         )
 
         print(
