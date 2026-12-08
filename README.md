@@ -130,11 +130,13 @@ Submissions in `results/`, hypervolume with reference width `n`:
 |---|---|---|---|---|---|---|---|
 | easy | `small-graph` | 1357 | 2280 | 20 | 1,814,518 | default | ~5 s |
 | medium | `medium-graph` | 1399 | 13799 | 285 | 1,617,652 | `--random-starts 100` | ~2.5 min |
-| hard | `large-graph` | 2426 | 253895 | 499 | 4,806,088 | default | ~16 min |
+| hard | `large-graph` | 2426 | 253895 | 499 | 4,825,711 | `--mo-iterations 400` | ~50 min |
 
 On the medium graph, more random starts helped most (5 starts: 1,602,873;
 30 starts: 1,608,540; 100 starts: 1,617,652). On the easy and hard graphs, the orderings tried
 (min-degree, randomized min-degree, min-fill) reached the same full width.
+On the hard graph, the multi-objective search was the only method that
+improved the result (100 iterations: 4,806,088; 400 iterations: 4,825,711).
 
 ### Relation to the official score
 

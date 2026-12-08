@@ -11,7 +11,7 @@ def local_search(graph, permutation, t=0,
 
     best_permutation = permutation.copy()
 
-    _, best_width, best_full_width = evaluate_solution(
+    _, best_width, _ = evaluate_solution(
         graph, best_permutation, t
     )
 
@@ -31,6 +31,5 @@ def local_search(graph, permutation, t=0,
 
             best_permutation = candidate
             best_width = width
-            best_full_width = full_width
 
     return best_permutation
