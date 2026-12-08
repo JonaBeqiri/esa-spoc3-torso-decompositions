@@ -75,14 +75,27 @@ def validate_submission(graph, file_path, problem):
 
 if __name__ == "__main__":
 
+    import sys
+
+    problems = {
+        "easy": "small-graph",
+        "medium": "medium-graph",
+        "hard": "large-graph",
+    }
+
     root = Path(__file__).resolve().parent.parent
 
-    G = load_graph(
-        root / "data" / "esa_instances" / "easy.gr"
-    )
+    # python -m src.validation [easy|medium|hard ...]  (default: all three)
+    for instance in sys.argv[1:] or problems:
 
-    validate_submission(
-        G,
-        root / "results" / "easy_submission.json",
-        "small-graph"
-    )
+        print(f"\n=== {instance.upper()} ({problems[instance]}) ===")
+
+        G = load_graph(
+            root / "data" / "esa_instances" / f"{instance}.gr"
+        )
+
+        validate_submission(
+            G,
+            root / "results" / f"{instance}_submission.json",
+            problems[instance]
+        )

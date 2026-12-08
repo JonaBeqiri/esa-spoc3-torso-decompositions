@@ -109,6 +109,13 @@ python esa/esa_easy.py                  # build and validate
 python esa/esa_easy.py --validate-only  # validate the existing file
 ```
 
+Validate the submissions in `results/` (all three, or name some):
+
+```
+python -m src.validation
+python -m src.validation hard
+```
+
 Tests:
 
 ```
@@ -122,12 +129,18 @@ Submissions in `results/`, hypervolume with reference width `n`:
 | Instance | Problem ID | Vertices | Edges | Full width | Hypervolume | Settings | Run time |
 |---|---|---|---|---|---|---|---|
 | easy | `small-graph` | 1357 | 2280 | 20 | 1,814,518 | default | ~5 s |
-| medium | `medium-graph` | 1399 | 13799 | 285 | 1,608,540 | `--random-starts 30` | ~2 min |
+| medium | `medium-graph` | 1399 | 13799 | 285 | 1,617,652 | `--random-starts 100` | ~2.5 min |
 | hard | `large-graph` | 2426 | 253895 | 499 | 4,806,088 | default | ~16 min |
 
 On the medium graph, more random starts helped most (5 starts: 1,602,873;
-30 starts: 1,608,540). On the easy and hard graphs, the orderings tried
+30 starts: 1,608,540; 100 starts: 1,617,652). On the easy and hard graphs, the orderings tried
 (min-degree, randomized min-degree, min-fill) reached the same full width.
 
-The ESA platform's own hypervolume reference point is not published, so these
-values are for comparing runs of this project, not leaderboard scores.
+### Relation to the official score
+
+The official evaluation code evaluates each vector as the fitness
+`[torso width, t]` (both minimised) and reports minus the hypervolume with
+reference point `(n, n)`. Since `n - t` is the torso size, this is the same
+area as computed here (`size x (n - width)`), so the official score of each
+submission is minus the hypervolume in the table. This equality is checked in
+`tests/test_pareto_hypervolume.py`.
