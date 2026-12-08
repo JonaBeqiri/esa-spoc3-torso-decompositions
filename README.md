@@ -151,9 +151,10 @@ On the medium graph, more random starts helped most (5 starts: 1,602,873;
 285 (greedy) to 267. On the easy and hard graphs, greedy and randomized greedy
 reached the same full width (20 and 499).
 On the hard graph, the multi-objective search was the only method that
+improved the result (100 iterations: 4,806,088; 400 iterations: 4,825,711).
+
 A min-fill ordering was also tested separately; it was slower and did not
 improve the results, so it is not included in the code.
-improved the result (100 iterations: 4,806,088; 400 iterations: 4,825,711).
 
 ### Relation to the official score
 
