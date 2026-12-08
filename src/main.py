@@ -1,32 +1,21 @@
-"""Run the full torso-decomposition pipeline on one ESA instance.
-
-Usage:
-    python -m src.main                     # medium graph (default)
-    python -m src.main --instance hard
-    python -m src.main --instance all      # easy, medium and hard
-    python -m src.main --instance easy --ls-iterations 200 --mo-iterations 300
-    python -m src.main --instance medium --random-starts 30
-"""
-
 import argparse
 from pathlib import Path
 from time import perf_counter
 
+from src.archive import add_to_archive
+from src.elimination import WIDTH_LIMIT
+from src.export import export_submission
 from src.graph import load_graph
 from src.greedy import greedy_min_degree
-from src.evaluation import evaluate_solution
-from src.threshold import evaluate_thresholds
-from src.pareto import pareto_frontier
-from src.local_search import local_search
-from src.simulated_annealing import simulated_annealing
 from src.hypervolume import calculate_hypervolume
+from src.local_search import local_search
 from src.multi_objective import multi_objective_search
+from src.pareto import pareto_frontier
 from src.randomized_greedy import randomized_greedy
-from src.archive import add_to_archive
 from src.selection import select_solutions
-from src.export import export_submission
+from src.simulated_annealing import simulated_annealing
+from src.threshold import evaluate_thresholds
 from src.validation import validate_submission
-from src.elimination import WIDTH_LIMIT
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,21 +27,30 @@ INSTANCES = {
     "hard": "large-graph",
 }
 
+# Print every random start individually up to this many starts.
+MAX_SEED_LINES = 10
 
-def print_frontier(frontier, full_width=False):
+
+def timed(function, *args, **kwargs):
+    """Call function and return (result, seconds taken)."""
+
+    start = perf_counter()
+    result = function(*args, **kwargs)
+    return result, perf_counter() - start
+
+
+def section(title):
+    print(f"\n--- {title} ---")
+
+
+def print_frontier(frontier):
 
     for result in frontier:
-
-        line = (
+        print(
             f"Threshold: {result['threshold']}"
             f" | Size: {result['torso_size']}"
             f" | Width: {result['torso_width']}"
         )
-
-        if full_width:
-            line += f" | Full Width: {result['full_width']}"
-
-        print(line)
 
 
 def run(instance, ls_iterations=50, sa_iterations=50,
@@ -61,285 +59,138 @@ def run(instance, ls_iterations=50, sa_iterations=50,
 
     problem = INSTANCES[instance]
 
-    # LOAD GRAPH
-
     G = load_graph(ROOT / "data" / "esa_instances" / f"{instance}.gr")
     n = G.number_of_nodes()
 
-    # Every frontier is measured against the same reference point so the
-    # hypervolumes below can be compared with each other.
+    print(f"ESA {instance.upper()} GRAPH ({problem})")
+    print(f"Nodes: {n} | Edges: {G.number_of_edges()}")
+
+    # Every frontier uses the same reference point (width n, as in the
+    # official score) so the hypervolumes can be compared with each other.
     def hypervolume(frontier):
         return calculate_hypervolume(frontier, reference_width=n)
 
-    print(f"ESA {instance.upper()} GRAPH ({problem})")
+    def report(name, permutation, seconds):
+        """Print one summary line for a permutation and return its HV."""
 
-    print("Nodes:", n)
-    print("Edges:", G.number_of_edges())
+        results = evaluate_thresholds(G, permutation)
+        full_width = results[0]["torso_width"]
+        frontier = pareto_frontier(results)
+        hv = hypervolume(frontier)
 
-    # GREEDY MINIMUM DEGREE
-
-    start = perf_counter()
-
-    permutation = greedy_min_degree(G)
-
-    end = perf_counter()
-
-    t = 0
-
-    size, width, full_width = evaluate_solution(G, permutation, t)
-
-    print("\n--- GREEDY RESULTS ---")
-
-    print("Permutation length:", len(permutation))
-    print("Threshold:", t)
-    print("Torso size:", size)
-    print("Torso width:", width)
-    print("Full width:", full_width)
-    print("Execution time:", round(end - start, 4), "seconds")
-
-    if full_width > WIDTH_LIMIT:
-        print(f"WARNING: greedy full width exceeds {WIDTH_LIMIT}")
-
-    # THRESHOLD ANALYSIS
-
-    results = evaluate_thresholds(G, permutation)
-
-    print("\n--- THRESHOLD ANALYSIS ---")
-
-    for result in results[::100]:
+        note = f"  (exceeds {WIDTH_LIMIT})" if full_width > WIDTH_LIMIT else ""
 
         print(
-            "Threshold:", result["threshold"],
-            "| Size:", result["torso_size"],
-            "| Width:", result["torso_width"]
+            f"{name:<20} | Full width: {full_width:>3}"
+            f" | Pareto points: {len(frontier):>4}"
+            f" | HV: {hv:>9} | {seconds:7.2f} s{note}"
         )
 
-    # PARETO FRONTIER
+        return hv, full_width
 
-    frontier = pareto_frontier(results)
+    # 1. SINGLE-PERMUTATION METHODS
+    # Greedy gives the starting point; the three searches improve on it.
 
-    print("\n--- PARETO FRONTIER ---")
-    print("Number of solutions:", len(frontier))
+    section("METHODS")
 
-    print_frontier(frontier)
+    greedy, seconds = timed(greedy_min_degree, G)
+    report("Greedy", greedy, seconds)
 
-    # LOCAL SEARCH
-
-    print("\n--- LOCAL SEARCH ---")
-
-    start = perf_counter()
-
-    improved_permutation = local_search(
-        G,
-        permutation,
-        t=0,
-        iterations=ls_iterations,
-        seed=42
+    improved, seconds = timed(
+        local_search, G, greedy,
+        t=0, iterations=ls_iterations, seed=42
     )
+    report(f"Local search ({ls_iterations})", improved, seconds)
 
-    end = perf_counter()
-
-    size, width, full_width = evaluate_solution(
-        G, improved_permutation, 0
+    annealed, seconds = timed(
+        simulated_annealing, G, greedy,
+        t=0, iterations=sa_iterations,
+        temperature=5.0, cooling_rate=0.995, seed=42
     )
+    report(f"Annealing ({sa_iterations})", annealed, seconds)
 
-    print("Iterations:", ls_iterations)
-    print("Torso size:", size)
-    print("Torso width:", width)
-    print("Full width:", full_width)
-    print("Execution time:", round(end - start, 4), "seconds")
-
-    # SIMULATED ANNEALING
-
-    print("\n--- SIMULATED ANNEALING ---")
-
-    start = perf_counter()
-
-    sa_permutation = simulated_annealing(
-        G,
-        permutation,
-        t=0,
-        iterations=sa_iterations,
-        temperature=5.0,
-        cooling_rate=0.995,
-        seed=42
+    (multi, _, _), seconds = timed(
+        multi_objective_search, G, greedy,
+        iterations=mo_iterations, seed=42
     )
+    report(f"Multi-obj. ({mo_iterations})", multi, seconds)
 
-    end = perf_counter()
+    # 2. RANDOMIZED GREEDY FROM SEVERAL SEEDS
 
-    size, width, full_width = evaluate_solution(G, sa_permutation, 0)
+    section(f"RANDOMIZED GREEDY ({len(seeds)} starts)")
 
-    print("Iterations:", sa_iterations)
-    print("Torso size:", size)
-    print("Torso width:", width)
-    print("Full width:", full_width)
-    print("Execution time:", round(end - start, 4), "seconds")
-
-    # HYPERVOLUME COMPARISON
-
-    print("\n--- HYPERVOLUME COMPARISON ---")
-
-    algorithms = {
-        "Greedy": permutation,
-        "Local Search": improved_permutation,
-        "Simulated Annealing": sa_permutation
-    }
-
-    for name, perm in algorithms.items():
-
-        algorithm_frontier = pareto_frontier(
-            evaluate_thresholds(G, perm)
-        )
-
-        print("\nAlgorithm:", name)
-        print("Pareto solutions:", len(algorithm_frontier))
-        print("Hypervolume:", hypervolume(algorithm_frontier))
-
-    # MULTI-OBJECTIVE LOCAL SEARCH
-
-    print("\n--- MULTI-OBJECTIVE LOCAL SEARCH ---")
-
-    start = perf_counter()
-
-    mo_permutation, mo_frontier, mo_hv = multi_objective_search(
-        G,
-        permutation,
-        iterations=mo_iterations,
-        seed=42
-    )
-
-    end = perf_counter()
-
-    print("Iterations:", mo_iterations)
-    print("Pareto solutions:", len(mo_frontier))
-    print("Hypervolume:", hypervolume(mo_frontier))
-    print("Execution time:", round(end - start, 4), "seconds")
-
-    print("\n--- NEW PARETO FRONTIER ---")
-
-    print_frontier(mo_frontier)
-
-    # RANDOMIZED GREEDY
-
-    print("\n--- RANDOMIZED GREEDY ---")
-
-    best_random_hv = -1
     random_permutations = []
+    best_hv, best_seed = -1, None
 
     for seed in seeds:
 
-        start = perf_counter()
+        permutation, seconds = timed(randomized_greedy, G, seed=seed)
 
-        random_permutation = randomized_greedy(G, seed=seed)
-
-        results = evaluate_thresholds(G, random_permutation)
-
-        full_width = results[0]["torso_width"]
-
-        end = perf_counter()
+        if len(seeds) <= MAX_SEED_LINES:
+            hv, full_width = report(f"Seed {seed}", permutation, seconds)
+        else:
+            results = evaluate_thresholds(G, permutation)
+            full_width = results[0]["torso_width"]
+            hv = hypervolume(pareto_frontier(results))
 
         if full_width > WIDTH_LIMIT:
-            print(
-                f"Seed: {seed} | Full width: {full_width}"
-                f" | Skipped: exceeds {WIDTH_LIMIT}"
-            )
             continue
 
-        random_permutations.append(random_permutation)
+        random_permutations.append(permutation)
 
-        random_frontier = pareto_frontier(results)
+        if hv > best_hv:
+            best_hv, best_seed = hv, seed
 
-        hv = hypervolume(random_frontier)
+    print(
+        f"Valid starts: {len(random_permutations)}/{len(seeds)}"
+        f" | Best HV: {best_hv} (seed {best_seed})"
+    )
 
-        print(
-            f"Seed: {seed} | Full width: {full_width}"
-            f" | Pareto solutions: {len(random_frontier)}"
-            f" | Hypervolume: {hv}"
-            f" | Time: {round(end - start, 2)} s"
-        )
+    # 3. GLOBAL PARETO ARCHIVE
+    # Every threshold of every permutation is a candidate solution.
 
-        best_random_hv = max(best_random_hv, hv)
-
-    print("\nRandom starts:", len(seeds))
-    print("Best Randomized Greedy HV:", best_random_hv)
-
-    # GLOBAL PARETO ARCHIVE
-
-    print("\n--- GLOBAL PARETO ARCHIVE ---")
+    section("GLOBAL PARETO ARCHIVE")
 
     archive = []
 
-    all_permutations = [
-        permutation,
-        improved_permutation,
-        sa_permutation,
-        mo_permutation
-    ]
-
-    all_permutations.extend(random_permutations)
-
-    for perm in all_permutations:
-        archive = add_to_archive(G, perm, archive)
+    for permutation in [greedy, improved, annealed, multi] + random_permutations:
+        archive = add_to_archive(G, permutation, archive)
 
     if not archive:
         raise RuntimeError(
-            f"No permutation has full width <= {WIDTH_LIMIT}; "
-            "nothing to submit."
+            f"No permutation has full width <= {WIDTH_LIMIT}; nothing to submit."
         )
 
-    global_hv = hypervolume(archive)
+    archive_hv = hypervolume(archive)
 
-    print("Permutations evaluated:", len(all_permutations))
-    print("Global Pareto solutions:", len(archive))
-    print("Global Hypervolume:", global_hv)
+    print(f"Pareto points: {len(archive)} | HV: {archive_hv}")
 
-    print("\n--- GLOBAL PARETO FRONTIER ---")
+    # 4. SELECT AT MOST 20 POINTS (ESA LIMIT)
 
-    print_frontier(archive, full_width=True)
+    section(f"SELECTED SOLUTIONS (max {max_solutions})")
 
-    # FINAL SOLUTION SELECTION
+    selected = select_solutions(
+        archive, max_solutions=max_solutions, reference_width=n
+    )
+    selected_hv = hypervolume(selected)
 
-    print("\n--- FINAL SOLUTION SELECTION ---")
-
-    selected_solutions = select_solutions(
-        archive,
-        max_solutions=max_solutions,
-        reference_width=n
+    print_frontier(selected)
+    print(
+        f"Selected: {len(selected)} | HV: {selected_hv}"
+        f" | Loss vs archive: {archive_hv - selected_hv}"
     )
 
-    selected_hv = hypervolume(selected_solutions)
+    # 5. EXPORT AND VALIDATE THE WRITTEN FILE
 
-    print("Original solutions:", len(archive))
-    print("Selected solutions:", len(selected_solutions))
-
-    print("Original Hypervolume:", global_hv)
-    print("Selected Hypervolume:", selected_hv)
-
-    print("Hypervolume loss:", global_hv - selected_hv)
-
-    print("\n--- SELECTED PARETO SOLUTIONS ---")
-
-    print_frontier(selected_solutions)
-
-    # ESA SUBMISSION EXPORT
-
-    print("\n--- ESA SUBMISSION EXPORT ---")
-
-    output_path = ROOT / "results" / f"{instance}_submission.json"
+    section("EXPORT AND VALIDATION")
 
     submission_path = export_submission(
-        selected_solutions,
+        selected,
         problem=problem,
-        output_path=output_path
+        output_path=ROOT / "results" / f"{instance}_submission.json"
     )
 
-    print("Submission saved to:", submission_path)
-    print("Decision vectors:", len(selected_solutions))
-    print("Hypervolume:", selected_hv)
-
-    # VALIDATE THE FILE THAT WAS WRITTEN
-
-    print("\n--- SUBMISSION VALIDATION ---")
+    print("Saved to:", submission_path)
 
     validate_submission(G, submission_path, problem)
 
@@ -361,6 +212,7 @@ def parse_args():
     parser.add_argument("--ls-iterations", type=int, default=50)
     parser.add_argument("--sa-iterations", type=int, default=50)
     parser.add_argument("--mo-iterations", type=int, default=100)
+
     starts = parser.add_mutually_exclusive_group()
     starts.add_argument(
         "--random-starts",
@@ -384,7 +236,6 @@ def main():
     args = parse_args()
 
     seeds = args.seeds or list(range(1, args.random_starts + 1))
-
     instances = list(INSTANCES) if args.instance == "all" else [args.instance]
 
     for index, instance in enumerate(instances):
@@ -392,9 +243,8 @@ def main():
         if index:
             print("\n" + "=" * 60 + "\n")
 
-        start = perf_counter()
-
-        run(
+        _, seconds = timed(
+            run,
             instance,
             ls_iterations=args.ls_iterations,
             sa_iterations=args.sa_iterations,
@@ -402,10 +252,7 @@ def main():
             seeds=seeds
         )
 
-        print(
-            f"\nTotal time for {instance}:",
-            round(perf_counter() - start, 2), "seconds"
-        )
+        print(f"\nTotal time for {instance}: {seconds:.2f} seconds")
 
 
 if __name__ == "__main__":
